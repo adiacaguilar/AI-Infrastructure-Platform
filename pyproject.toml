@@ -1,6 +1,6 @@
 [project]
 name = "ai-infrastructure-platform"
-version = "0.2.0"
+version = "0.3.0"
 description = "Resource-aware placement and admission control for AI workloads."
 readme = "README.md"
 license = "Apache-2.0"

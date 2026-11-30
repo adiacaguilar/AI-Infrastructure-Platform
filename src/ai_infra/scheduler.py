@@ -24,7 +24,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
 from ai_infra.errors import DuplicateNodeError, UnknownWorkloadError
-from ai_infra.model import Node, Placement, PlacementStatus, Workload
+from ai_infra.model import Gang, GangPlacement, Node, Placement, PlacementStatus, Workload
 from ai_infra.resources import Resources
 
 logger = logging.getLogger(__name__)
@@ -61,6 +61,10 @@ class Scheduler:
         self._quotas = dict(quotas or {})
         self._placed: dict[str, tuple[Workload, str]] = {}
         self._pending: dict[str, Workload] = {}
+        self._gangs: dict[str, Gang] = {}  # placed gangs
+        self._pending_gangs: dict[str, Gang] = {}
+        self._seq: dict[str, int] = {}  # submission order for FIFO across singles and gangs
+        self._counter = 0
         for n in nodes:
             self.add_node(n)
 
@@ -107,7 +111,112 @@ class Scheduler:
             placement = self._try_preempt(w) or placement
         if placement.status is PlacementStatus.PENDING:
             self._pending[w.id] = w
+            self._seq.setdefault(w.id, self._next_seq())
         return placement
+
+    def _next_seq(self) -> int:
+        self._counter += 1
+        return self._counter
+
+    # ---- gangs --------------------------------------------------------------
+    def submit_gang(self, gang: Gang) -> GangPlacement:
+        """Place every replica of ``gang`` or none of them."""
+        if gang.id in self._gangs or gang.id in self._pending_gangs:
+            return GangPlacement(
+                gang_id=gang.id, status=PlacementStatus.REJECTED, reason="duplicate gang id"
+            )
+        members = gang.members()
+        if any(m.id in self._placed or m.id in self._pending for m in members):
+            return GangPlacement(
+                gang_id=gang.id,
+                status=PlacementStatus.REJECTED,
+                reason="member id collides with an existing workload",
+            )
+        quota = self._quotas.get(gang.tenant)
+        if quota is not None and not (self.tenant_usage(gang.tenant) + gang.total).fits_within(
+            quota
+        ):
+            return GangPlacement(
+                gang_id=gang.id,
+                status=PlacementStatus.REJECTED,
+                reason=f"tenant {gang.tenant!r} quota exceeded",
+            )
+        empty = {n: s.node.capacity for n, s in self._nodes.items()}
+        if self._plan_gang(members, empty, spread=gang.spread) is None:
+            return GangPlacement(
+                gang_id=gang.id,
+                status=PlacementStatus.REJECTED,
+                reason="gang cannot fit even on an empty cluster",
+            )
+        placement = self._try_place_gang(gang, members)
+        if placement.status is PlacementStatus.PENDING:
+            self._pending_gangs[gang.id] = gang
+            self._seq.setdefault(gang.id, self._next_seq())
+        return placement
+
+    def release_gang(self, gang_id: str) -> None:
+        if gang_id in self._pending_gangs:
+            del self._pending_gangs[gang_id]
+            return
+        try:
+            gang = self._gangs.pop(gang_id)
+        except KeyError:
+            raise UnknownWorkloadError(gang_id) from None
+        for m in gang.members():
+            self.release(m.id)
+
+    def gang_tenant(self, gang_id: str) -> str | None:
+        gang = self._gangs.get(gang_id) or self._pending_gangs.get(gang_id)
+        return gang.tenant if gang else None
+
+    def gang_members(self, gang_id: str) -> list[str]:
+        gang = self._gangs.get(gang_id)
+        return [m.id for m in gang.members()] if gang else []
+
+    @property
+    def pending_gangs(self) -> list[str]:
+        return list(self._pending_gangs)
+
+    def _try_place_gang(self, gang: Gang, members: list[Workload]) -> GangPlacement:
+        free = {n: s.free for n, s in self._nodes.items()}
+        plan = self._plan_gang(members, free, spread=gang.spread)
+        if plan is None:
+            return GangPlacement(
+                gang_id=gang.id,
+                status=PlacementStatus.PENDING,
+                reason="insufficient free capacity for all replicas",
+            )
+        for m in members:
+            self._place_on(m, plan[m.id])
+        self._gangs[gang.id] = gang
+        return GangPlacement(gang_id=gang.id, status=PlacementStatus.PLACED, nodes=plan)
+
+    def _plan_gang(
+        self, members: list[Workload], free: dict[str, Resources], *, spread: bool
+    ) -> dict[str, str] | None:
+        """Best-fit each replica against a scratch copy of ``free``; None if any replica fails."""
+        scratch = dict(free)
+        used: set[str] = set()
+        plan: dict[str, str] = {}
+        for m in members:
+            best: tuple[float, str] | None = None
+            for name, s in self._nodes.items():
+                if spread and name in used:
+                    continue
+                if not (s.node.schedulable and _matches(s.node, m)):
+                    continue
+                if not m.request.fits_within(scratch[name]):
+                    continue
+                score = (scratch[name] - m.request).total_share(s.node.capacity)
+                if best is None or (score, name) < best:
+                    best = (score, name)
+            if best is None:
+                return None
+            node_name = best[1]
+            plan[m.id] = node_name
+            scratch[node_name] = scratch[node_name] - m.request
+            used.add(node_name)
+        return plan
 
     def placed_on(self, node_name: str) -> list[str]:
         return sorted(wid for wid, (_, n) in self._placed.items() if n == node_name)
@@ -135,15 +244,32 @@ class Scheduler:
         state.allocated = state.allocated - w.request
 
     def drain_pending(self) -> list[Placement]:
-        """Retry pending workloads, highest priority first, then submission order."""
-        order = sorted(
-            enumerate(self._pending.values()), key=lambda iw: (-iw[1].priority.rank, iw[0])
-        )
+        """Retry pending work (singles and gangs), highest priority first, then FIFO.
+
+        Returns placements for single workloads and for every member of each placed gang.
+        """
+        # Preempted victims have no sequence number (0), so they resume first within their priority.
+        queue: list[tuple[int, int, str, Workload | Gang]] = [
+            (-w.priority.rank, self._seq.get(wid, 0), wid, w) for wid, w in self._pending.items()
+        ]
+        queue += [
+            (-g.priority.rank, self._seq.get(gid, 0), gid, g)
+            for gid, g in self._pending_gangs.items()
+        ]
         placed: list[Placement] = []
-        for _, w in order:
-            p = self._try_place(w)
+        for _, _, item_id, item in sorted(queue, key=lambda q: (q[0], q[1], q[2])):
+            if isinstance(item, Gang):
+                gp = self._try_place_gang(item, item.members())
+                if gp.status is PlacementStatus.PLACED:
+                    del self._pending_gangs[item_id]
+                    placed += [
+                        Placement(workload_id=mid, status=PlacementStatus.PLACED, node=node)
+                        for mid, node in gp.nodes.items()
+                    ]
+                continue
+            p = self._try_place(item)
             if p.status is PlacementStatus.PLACED:
-                del self._pending[w.id]
+                del self._pending[item_id]
                 placed.append(p)
         return placed
 

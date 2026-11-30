@@ -12,7 +12,10 @@ Items move to ✅ only when implemented and tested.
 - ✅ Executor interface; dry-run and local-process executors; controller with reconcile and shutdown
 - ✅ Authenticated, tenant-scoped HTTP control plane
 
-## Phase 3 — Scale 🔜
-- Gang scheduling (all-or-nothing placement for multi-node jobs)
-- Container executor with enforced CPU/memory limits
-- Persistent state; Kubernetes executor
+## Phase 3 — Scale ✅ (v0.3.0)
+- ✅ Gang scheduling (all-or-nothing, spread), in scheduler, controller and API
+
+## Future (unscheduled)
+- Container executor with enforced CPU/memory limits; Kubernetes executor
+- Persistent state and restart recovery
+- Gang-aware preemption; backfill reservations to prevent large-gang starvation

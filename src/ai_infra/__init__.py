@@ -11,12 +11,20 @@ from ai_infra.executors import (
     Executor,
     LocalProcessExecutor,
 )
-from ai_infra.model import Node, Placement, PlacementStatus, Priority, Workload
+from ai_infra.model import (
+    Gang,
+    GangPlacement,
+    Node,
+    Placement,
+    PlacementStatus,
+    Priority,
+    Workload,
+)
 from ai_infra.resources import Resources
 from ai_infra.scheduler import Scheduler
 from ai_infra.spec import ClusterPlan
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 # Library etiquette: emit nothing unless the host application configures logging.
 logging.getLogger(__name__).addHandler(logging.NullHandler())
@@ -30,6 +38,8 @@ __all__ = [
     "ExecState",
     "ExecutionError",
     "Executor",
+    "Gang",
+    "GangPlacement",
     "InfraError",
     "LocalProcessExecutor",
     "Node",

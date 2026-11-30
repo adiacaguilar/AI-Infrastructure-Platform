@@ -7,9 +7,9 @@
 replicas and evaluation batches competing for CPU, memory and scarce GPUs across a
 heterogeneous cluster.
 
-> **Status: pre-alpha (v0.2.0).** Placement, priority preemption, an executor interface with a local-process
+> **Status: pre-alpha (v0.3.0).** Placement, gang scheduling, priority preemption, an executor interface with a local-process
 > executor, a controller that keeps scheduling and execution consistent, and an authenticated multi-tenant
-> HTTP control plane are implemented and tested. Container/Kubernetes executors and gang scheduling are not. See [Implementation status](#implementation-status).
+> HTTP control plane are implemented and tested. Container/Kubernetes executors are not. See [Implementation status](#implementation-status).
 
 ## The engineering problem
 
@@ -30,6 +30,7 @@ A placement engine has to:
 - **Best-fit placement** with GPU-hoarding penalty and deterministic tie-breaking.
 - **Pending queue** drained in priority-then-FIFO order when capacity is released.
 - **Validated declarative plans** (JSON) with size limits; DNS-1123 names enforced.
+- **Gang scheduling**: N replicas placed all-or-nothing (optional one-per-node spread); a gang that can't fully fit reserves nothing; gangs are started (and, on failure, rolled back) as a unit.
 - **Priority preemption** (opt-in): evicts the cheapest set of strictly-lower-priority work on one node; victims are re-queued.
 - **Executors**: `DryRunExecutor` and `LocalProcessExecutor` (argv only, never a shell; minimal child environment, so host secrets aren't inherited; graceful terminate then kill; reaps children).
 - **Controller**: thread-safe; starts placed work, stops preempted victims, releases finished work, drains the queue, and stops everything on shutdown.
@@ -48,7 +49,7 @@ A placement engine has to:
 | Executor interface; dry-run and local-process executors | ✅ Implemented, tested with real subprocesses |
 | Controller (start / preempt / reconcile / shutdown) | ✅ Implemented, tested |
 | Authenticated multi-tenant HTTP control plane | ✅ Implemented, tested + verified live |
-| Gang scheduling (multi-node jobs) | ⏳ Planned |
+| Gang scheduling: scheduler, controller, `POST /v1/gangs` | ✅ Implemented, tested |
 | Container / Kubernetes executors (resource enforcement) | ⏳ Planned |
 
 ## Architecture
@@ -108,6 +109,19 @@ Verified live on 2026-11-30 with two tenants and real processes:
 - a cross-tenant cancel returned 404, and a missing token returned 401;
 - on SIGTERM, running children were stopped (1 running before, 0 after).
 
+### Gang scheduling
+
+```bash
+curl -s localhost:8090/v1/gangs -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"id":"llm-train","replicas":4,"request":{"gpus":8},"gpu_model":"a100","spread":true}'
+```
+
+Distributed training needs every replica running at once. A partially placed job holds GPUs while
+it waits for the rest, which wastes capacity and can deadlock the cluster. The scheduler plans
+every replica against a scratch copy of free capacity and commits only if all fit. The controller
+extends this to execution: if any member fails to start, the members already started are stopped
+and the gang's capacity is released.
+
 ## Runnable example
 
 ```python
@@ -162,7 +176,7 @@ See [ROADMAP.md](ROADMAP.md).
 
 - Single-process, in-memory state; no persistence or HA. A restart forgets the queue (running children are stopped on shutdown).
 - `LocalProcessExecutor` does not enforce resource requests (no cgroups); that's for container executors.
-- Preemption is single-node and immediate (no grace period or eviction budget).
+- Preemption is single-node and immediate (no grace period or eviction budget), and does not consider gangs.
 - Placement is greedy per submission (not globally optimal); see ADR 0001.
 - Resources are CPU, memory and whole GPUs only (no MIG slices, network, or disk).
 

@@ -7,7 +7,7 @@ import threading
 from dataclasses import dataclass
 
 from ai_infra.executors import ExecState, ExecutionError, Executor
-from ai_infra.model import Placement, PlacementStatus, Workload
+from ai_infra.model import Gang, GangPlacement, Placement, PlacementStatus, Workload
 from ai_infra.scheduler import Scheduler
 
 logger = logging.getLogger(__name__)
@@ -52,6 +52,45 @@ class Controller:
                     }
                 )
             return placement
+
+    def submit_gang(self, gang: Gang) -> GangPlacement:
+        """Schedule a gang; start every member, or roll the whole gang back."""
+        with self._lock:
+            placement = self.scheduler.submit_gang(gang)
+            if placement.status is not PlacementStatus.PLACED:
+                return placement
+            if not self._start_gang(gang, placement.nodes):
+                return placement.model_copy(
+                    update={
+                        "status": PlacementStatus.REJECTED,
+                        "nodes": {},
+                        "reason": "executor failed to start every gang member",
+                    }
+                )
+            return placement
+
+    def cancel_gang(self, gang_id: str) -> None:
+        with self._lock:
+            for member in self.scheduler.gang_members(gang_id):
+                self.executor.stop(member)
+            self.scheduler.release_gang(gang_id)
+            self.events.append(ControllerEvent("stopped", gang_id))
+            self._drain()
+
+    def _start_gang(self, gang: Gang, nodes: dict[str, str]) -> bool:
+        started: list[str] = []
+        for member in gang.members():
+            try:
+                self.executor.start(member, nodes[member.id])
+            except ExecutionError as exc:
+                for wid in started:  # all-or-nothing extends to execution
+                    self.executor.stop(wid)
+                self.scheduler.release_gang(gang.id)
+                self.events.append(ControllerEvent("start_failed", gang.id, detail=str(exc)))
+                return False
+            started.append(member.id)
+            self.events.append(ControllerEvent("started", member.id, nodes[member.id]))
+        return True
 
     def cancel(self, workload_id: str) -> None:
         with self._lock:

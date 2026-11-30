@@ -1,6 +1,6 @@
 # Architecture — AI Infrastructure Platform
 
-> Describes the implementation at **v0.2.0**. Sections marked *Planned* are not implemented.
+> Describes the implementation at **v0.3.0**. Sections marked *Planned* are not implemented.
 
 ## 1. Purpose and scope
 
@@ -126,6 +126,23 @@ sequenceDiagram
 strictly-lower-priority work: lowest priority first, then largest, until the workload fits. The
 winning plan has the lowest highest-victim priority, then the fewest victims, then the lowest node
 name. Admission (quota, feasibility) runs *before* preemption, so preemption can't bypass quotas.
+
+## 8c. Gang scheduling (v0.3.0)
+
+```mermaid
+flowchart TD
+    G[submit_gang] --> Q{quota for N × request?}
+    Q -->|no| R1[REJECTED]
+    Q -->|yes| E{fits an empty cluster?<br/>respecting spread + constraints}
+    E -->|no| R2[REJECTED: infeasible]
+    E -->|yes| P[plan all replicas on a scratch copy of free capacity]
+    P -->|any replica fails| PD[PENDING as a unit; nothing reserved]
+    P -->|all fit| C[commit every member] --> X[controller starts every member]
+    X -->|a start fails| RB[stop started members, release gang → REJECTED]
+```
+
+Pending gangs and pending single workloads share one queue, ordered by priority and then
+submission order. Gangs are never preempted, and don't preempt others. See ADR 0003.
 
 ## 9. Planned architecture
 
