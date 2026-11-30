@@ -43,3 +43,34 @@ def test_missing_and_invalid_files_exit_2(tmp_path: pathlib.Path) -> None:
     proc = run("plan", str(bad))
     assert proc.returncode == 2
     assert "invalid cluster plan" in proc.stderr
+
+
+def test_hash_token_and_serve_config_errors(tmp_path: pathlib.Path) -> None:
+    proc = subprocess.run(
+        [sys.executable, "-m", "ai_infra", "hash-token"],
+        input="tok\n",
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+        env=dict(os.environ),
+    )
+    assert proc.stdout.strip().startswith("sha256:")
+    empty = subprocess.run(
+        [sys.executable, "-m", "ai_infra", "hash-token"],
+        input="\n",
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+        env=dict(os.environ),
+    )
+    assert empty.returncode == 2
+    missing = run("serve", str(EXAMPLE), "--tenants", str(tmp_path / "none.json"))
+    assert missing.returncode == 2
+
+
+def test_plan_with_preemption_flag() -> None:
+    proc = run("plan", "--preemption", str(EXAMPLE))
+    assert proc.returncode == 0
+    assert len(json.loads(proc.stdout)["placements"]) == 5

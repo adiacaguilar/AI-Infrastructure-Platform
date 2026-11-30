@@ -35,7 +35,7 @@ class ClusterPlan(BaseModel):
             raise ValueError(f"spec file is {size} bytes; limit is {MAX_SPEC_BYTES}")
         return cls.model_validate_json(path.read_bytes())
 
-    def run(self) -> tuple[list[Placement], Scheduler]:
+    def run(self, *, preemption: bool = False) -> tuple[list[Placement], Scheduler]:
         """Submit every workload in file order and return the decisions."""
-        scheduler = Scheduler(self.nodes, self.quotas)
+        scheduler = Scheduler(self.nodes, self.quotas, preemption=preemption)
         return [scheduler.submit(w) for w in self.workloads], scheduler

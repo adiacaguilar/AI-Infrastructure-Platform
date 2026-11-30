@@ -1,6 +1,6 @@
 [project]
 name = "ai-infrastructure-platform"
-version = "0.1.0"
+version = "0.2.0"
 description = "Resource-aware placement and admission control for AI workloads."
 readme = "README.md"
 license = "Apache-2.0"
@@ -16,6 +16,9 @@ classifiers = [
 ]
 dependencies = ["pydantic>=2.9,<3"]
 
+[project.optional-dependencies]
+api = ["fastapi>=0.115,<1", "uvicorn>=0.32,<1"]
+
 [project.urls]
 Repository = "https://github.com/adiacaguilar/AI-Infrastructure-Platform"
 Issues = "https://github.com/adiacaguilar/AI-Infrastructure-Platform/issues"
@@ -30,6 +33,7 @@ dev = [
     "coverage>=7.10",
     "pytest-cov>=6.0",
     "ruff>=0.8",
+    "httpx2",
 ]
 
 [build-system]
@@ -68,6 +72,11 @@ files = ["src", "tests", "examples"]
 testpaths = ["tests"]
 addopts = ["-ra", "--strict-markers", "--strict-config"]
 xfail_strict = true
+filterwarnings = [
+    "error",
+    # starlette.testclient deprecation about its own httpx usage; not actionable by this project
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]
 
 [tool.coverage.run]
 branch = true
