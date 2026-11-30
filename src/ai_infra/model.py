@@ -48,6 +48,8 @@ class Workload(BaseModel):
     priority: Priority = Priority.NORMAL
     gpu_model: str | None = None
     node_selector: dict[str, str] = Field(default_factory=dict)
+    command: tuple[str, ...] = Field(default=(), max_length=256)
+    """argv for executors that run processes; never interpreted by a shell."""
 
     @model_validator(mode="after")
     def _non_empty_request(self) -> Workload:
@@ -71,3 +73,4 @@ class Placement(BaseModel):
     status: PlacementStatus
     node: str | None = None
     reason: str | None = None
+    preempted: tuple[str, ...] = ()

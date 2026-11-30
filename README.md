@@ -7,9 +7,9 @@
 replicas and evaluation batches competing for CPU, memory and scarce GPUs across a
 heterogeneous cluster.
 
-> **Status: pre-alpha (v0.1.0).** The placement engine is implemented and tested as a library and
-> CLI that operates on a declarative cluster plan. It does **not** launch containers or talk to
-> Kubernetes yet. See [Implementation status](#implementation-status).
+> **Status: pre-alpha (v0.2.0).** Placement, priority preemption, an executor interface with a local-process
+> executor, a controller that keeps scheduling and execution consistent, and an authenticated multi-tenant
+> HTTP control plane are implemented and tested. Container/Kubernetes executors and gang scheduling are not. See [Implementation status](#implementation-status).
 
 ## The engineering problem
 
@@ -30,7 +30,11 @@ A placement engine has to:
 - **Best-fit placement** with GPU-hoarding penalty and deterministic tie-breaking.
 - **Pending queue** drained in priority-then-FIFO order when capacity is released.
 - **Validated declarative plans** (JSON) with size limits; DNS-1123 names enforced.
-- **CLI**: `ai-infra plan cluster.json` → placements + per-node utilisation.
+- **Priority preemption** (opt-in): evicts the cheapest set of strictly-lower-priority work on one node; victims are re-queued.
+- **Executors**: `DryRunExecutor` and `LocalProcessExecutor` (argv only, never a shell; minimal child environment, so host secrets aren't inherited; graceful terminate then kill; reaps children).
+- **Controller**: thread-safe; starts placed work, stops preempted victims, releases finished work, drains the queue, and stops everything on shutdown.
+- **HTTP control plane** (`api` extra): bearer tokens stored as SHA-256 hashes; **tenant derived from the token**, so a tenant can only see and cancel its own workloads.
+- **CLI**: `ai-infra plan cluster.json [--preemption]`, `ai-infra serve`, `ai-infra hash-token`.
 
 ## Implementation status
 
@@ -40,10 +44,12 @@ A placement engine has to:
 | Admission control (quota, feasibility) | ✅ Implemented, tested |
 | Best-fit scheduler, pending queue, release | ✅ Implemented, tested |
 | Declarative plan loader + CLI | ✅ Implemented, e2e-tested |
-| Preemption of lower-priority work | ⏳ Planned |
+| Priority preemption | ✅ Implemented, tested |
+| Executor interface; dry-run and local-process executors | ✅ Implemented, tested with real subprocesses |
+| Controller (start / preempt / reconcile / shutdown) | ✅ Implemented, tested |
+| Authenticated multi-tenant HTTP control plane | ✅ Implemented, tested + verified live |
 | Gang scheduling (multi-node jobs) | ⏳ Planned |
-| Executor backends (local Docker, Kubernetes) | ⏳ Planned |
-| HTTP control-plane API | ⏳ Planned |
+| Container / Kubernetes executors (resource enforcement) | ⏳ Planned |
 
 ## Architecture
 
@@ -64,7 +70,7 @@ Details: **[ARCHITECTURE.md](ARCHITECTURE.md)**.
 
 ## Technology stack
 
-Python 3.12+ · Pydantic v2 · stdlib · uv · Ruff · mypy (strict) · pytest · GitHub Actions · CodeQL
+Python 3.12+ · Pydantic v2 · stdlib · FastAPI + uvicorn (optional `api` extra) · uv · Ruff · mypy (strict) · pytest · GitHub Actions · CodeQL
 
 ## Installation
 
@@ -85,6 +91,22 @@ job filling the A100 node, the embedding server landing on the L4 node, ETL kept
 a request for 16 GPUs rejected as infeasible, and an eval job rejected because its tenant has
 already used its GPU quota. `--strict` exits non-zero on any rejection (useful in CI for
 capacity plans).
+
+### Control plane
+
+```bash
+uv sync --extra api
+TOKEN=$(openssl rand -hex 16)
+echo "{\"tenants\": {\"research\": \"$(echo $TOKEN | uv run ai-infra hash-token)\"}}" > tenants.json
+uv run ai-infra serve examples/cluster.json --tenants tenants.json --preemption --execute
+curl -s localhost:8090/v1/workloads -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"id":"job","request":{"cpu_millis":1000},"command":["sleep","30"]}'
+```
+
+Verified live on 2026-11-30 with two tenants and real processes:
+- a high-priority job preempted another tenant's low-priority job, which was re-queued and automatically restarted when the high-priority job was cancelled;
+- a cross-tenant cancel returned 404, and a missing token returned 401;
+- on SIGTERM, running children were stopped (1 running before, 0 after).
 
 ## Runnable example
 
@@ -138,8 +160,9 @@ See [ROADMAP.md](ROADMAP.md).
 
 ## Known limitations
 
-- Single-process, in-memory state; no persistence or HA.
-- No preemption: a high-priority job waits behind running low-priority work.
+- Single-process, in-memory state; no persistence or HA. A restart forgets the queue (running children are stopped on shutdown).
+- `LocalProcessExecutor` does not enforce resource requests (no cgroups); that's for container executors.
+- Preemption is single-node and immediate (no grace period or eviction budget).
 - Placement is greedy per submission (not globally optimal); see ADR 0001.
 - Resources are CPU, memory and whole GPUs only (no MIG slices, network, or disk).
 

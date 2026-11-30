@@ -1,6 +1,6 @@
 # Architecture — AI Infrastructure Platform
 
-> Describes the implementation at **v0.1.0**. Sections marked *Planned* are not implemented.
+> Describes the implementation at **v0.2.0**. Sections marked *Planned* are not implemented.
 
 ## 1. Purpose and scope
 
@@ -16,9 +16,12 @@ workload whether it is **placed** (and where), **pending**, or **rejected**. Exe
 | `model.py` | `Node`, `Workload`, `Priority`, `Placement`; schema validation and cross-field rules |
 | `scheduler.py` | `Scheduler`: admission, filter, score, tie-break, pending queue, release, utilisation |
 | `spec.py` | `ClusterPlan`: declarative JSON input with size limits and uniqueness checks |
-| `cli.py` | `ai-infra plan` |
+| `executors.py` | `Executor` protocol; `DryRunExecutor`; `LocalProcessExecutor` |
+| `controller.py` | `Controller`: serialises scheduler + executor actions; reconcile; shutdown |
+| `api.py` | FastAPI control plane; token→tenant auth; tenant-scoped endpoints |
+| `cli.py` | `ai-infra plan | serve | hash-token` |
 
-Dependency direction: `cli → spec → scheduler → model → resources`; `errors` is a leaf.
+Dependency direction: `cli → {api → controller → {scheduler, executors}}, spec → scheduler → model → resources`; `errors` is a leaf. Only `api` imports FastAPI.
 
 ## 3. Placement decision
 
@@ -86,7 +89,9 @@ Plan file (see `examples/cluster.json`):
 |---|---|---|
 | Plan file → `ClusterPlan` | Untrusted | 5 MiB size cap checked before parsing; ≤10 000 nodes/workloads; strict schema, unknown fields rejected; DNS-1123 names |
 | Library caller → `Scheduler` | Trusted (in-process) | Pydantic models are validated at construction |
-| Tenancy | *Not authenticated.* `tenant` is a label supplied by the caller. Quotas are a fairness mechanism, not a security control, until an authenticated API exists. |
+| Tenancy (library / CLI) | Trusted caller | `tenant` is a label supplied by the caller |
+| Tenancy (HTTP API) | Untrusted clients | Tenant is **derived from the bearer token**; the request schema has no tenant field (unknown fields → 422); list and cancel are tenant-scoped; another tenant's workload returns the same 404 as a missing one; tokens stored as SHA-256 and compared in constant time against all entries |
+| Executed commands | Tenant-supplied argv | Never passed to a shell; minimal environment (no inherited host secrets); **no resource isolation** in the local executor, so only use `--execute` with trusted tenants |
 
 ## 8. Operational considerations
 
@@ -94,14 +99,43 @@ Plan file (see `examples/cluster.json`):
 - Complexity: `submit` is O(nodes); `tenant_usage` is O(placed workloads) (an index is a planned optimisation).
 - Logs: `ai_infra.scheduler` logs placement and rejection with workload/node ids.
 
+## 8b. Preemption, execution and the control plane (v0.2.0)
+
+```mermaid
+sequenceDiagram
+    participant T as Tenant (bearer token)
+    participant A as API
+    participant C as Controller (lock)
+    participant S as Scheduler
+    participant X as Executor
+    T->>A: POST /v1/workloads (no tenant field)
+    A->>A: sha256(token) vs all hashes → tenant
+    A->>C: submit(Workload(tenant=from token))
+    C->>S: submit
+    S-->>C: Placement(node, preempted=[victims])
+    C->>X: stop(victim) for each victim (re-queued in S)
+    C->>X: start(workload, node)
+    alt start fails
+        C->>S: release (no leaked capacity) → REJECTED
+    end
+    Note over C,X: reconcile(): release exited work, drain queue, start drained work
+    Note over A,X: lifespan shutdown → controller.close() → executor stops all children
+```
+
+**Preemption choice.** For each node that could host the workload, victims are taken from
+strictly-lower-priority work: lowest priority first, then largest, until the workload fits. The
+winning plan has the lowest highest-victim priority, then the fewest victims, then the lowest node
+name. Admission (quota, feasibility) runs *before* preemption, so preemption can't bypass quotas.
+
 ## 9. Planned architecture
 
 ```mermaid
 flowchart LR
-    API[HTTP control plane<br/><i>planned</i>] --> S[Scheduler]
-    S --> X[Executor interface<br/><i>planned</i>]
-    X --> D[Local Docker]
-    X --> K[Kubernetes]
+    API[HTTP control plane] --> S[Scheduler]
+    S --> X[Executor interface]
+    X --> L[Local process]
+    X --> D[Container executor<br/><i>planned</i>]
+    X --> K[Kubernetes<br/><i>planned</i>]
     S --> ST[(State store<br/><i>planned</i>)]
 ```
 

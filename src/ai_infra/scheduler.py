@@ -50,8 +50,13 @@ def _matches(node: Node, w: Workload) -> bool:
 
 class Scheduler:
     def __init__(
-        self, nodes: Iterable[Node] = (), quotas: Mapping[str, Resources] | None = None
+        self,
+        nodes: Iterable[Node] = (),
+        quotas: Mapping[str, Resources] | None = None,
+        *,
+        preemption: bool = False,
     ) -> None:
+        self.preemption = preemption
         self._nodes: dict[str, _NodeState] = {}
         self._quotas = dict(quotas or {})
         self._placed: dict[str, tuple[Workload, str]] = {}
@@ -98,9 +103,25 @@ class Scheduler:
             logger.info("rejected", extra={"workload": w.id, "reason": reason})
             return Placement(workload_id=w.id, status=PlacementStatus.REJECTED, reason=reason)
         placement = self._try_place(w)
+        if placement.status is PlacementStatus.PENDING and self.preemption:
+            placement = self._try_preempt(w) or placement
         if placement.status is PlacementStatus.PENDING:
             self._pending[w.id] = w
         return placement
+
+    def placed_on(self, node_name: str) -> list[str]:
+        return sorted(wid for wid, (_, n) in self._placed.items() if n == node_name)
+
+    def workload(self, workload_id: str) -> Workload:
+        if workload_id in self._placed:
+            return self._placed[workload_id][0]
+        if workload_id in self._pending:
+            return self._pending[workload_id]
+        raise UnknownWorkloadError(workload_id)
+
+    def node_of(self, workload_id: str) -> str | None:
+        entry = self._placed.get(workload_id)
+        return entry[1] if entry else None
 
     def release(self, workload_id: str) -> None:
         if workload_id in self._pending:
@@ -154,8 +175,57 @@ class Scheduler:
                 reason="insufficient free capacity",
             )
         _, best = min(candidates)
-        state = self._nodes[best]
+        return self._place_on(w, best)
+
+    def _place_on(self, w: Workload, node_name: str, preempted: tuple[str, ...] = ()) -> Placement:
+        state = self._nodes[node_name]
         state.allocated = state.allocated + w.request
-        self._placed[w.id] = (w, best)
-        logger.info("placed", extra={"workload": w.id, "node": best})
-        return Placement(workload_id=w.id, status=PlacementStatus.PLACED, node=best)
+        self._placed[w.id] = (w, node_name)
+        logger.info("placed", extra={"workload": w.id, "node": node_name})
+        return Placement(
+            workload_id=w.id, status=PlacementStatus.PLACED, node=node_name, preempted=preempted
+        )
+
+    def _try_preempt(self, w: Workload) -> Placement | None:
+        """Evict strictly-lower-priority work from one node so ``w`` fits.
+
+        Per node, victims are taken lowest priority first, then largest first, until ``w``
+        fits. Across nodes the plan with the lowest highest-victim priority wins, then the
+        fewest victims, then node name. Victims return to the pending queue.
+        """
+        plans: list[tuple[int, int, str, list[str]]] = []
+        for name, s in self._nodes.items():
+            if not (s.node.schedulable and _matches(s.node, w)):
+                continue
+            if not w.request.fits_within(s.node.capacity):
+                continue
+            candidates = sorted(
+                (
+                    (victim, wid)
+                    for wid, (victim, n) in self._placed.items()
+                    if n == name and victim.priority.rank < w.priority.rank
+                ),
+                key=lambda vw: (
+                    vw[0].priority.rank,
+                    -vw[0].request.total_share(s.node.capacity),
+                    vw[1],
+                ),
+            )
+            free, victims = s.free, []
+            for victim, wid in candidates:
+                if w.request.fits_within(free):
+                    break
+                free = free + victim.request
+                victims.append(wid)
+            if victims and w.request.fits_within(free):
+                worst = max(self._placed[v][0].priority.rank for v in victims)
+                plans.append((worst, len(victims), name, victims))
+        if not plans:
+            return None
+        _, _, node_name, victims = min(plans)
+        for wid in victims:
+            victim, _ = self._placed[wid]
+            self.release(wid)
+            self._pending[wid] = victim
+            logger.info("preempted", extra={"workload": wid, "by": w.id, "node": node_name})
+        return self._place_on(w, node_name, tuple(victims))
