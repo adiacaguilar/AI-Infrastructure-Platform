@@ -165,6 +165,14 @@ class Scheduler:
         for m in gang.members():
             self.release(m.id)
 
+    def gang_tenant(self, gang_id: str) -> str | None:
+        gang = self._gangs.get(gang_id) or self._pending_gangs.get(gang_id)
+        return gang.tenant if gang else None
+
+    def gang_members(self, gang_id: str) -> list[str]:
+        gang = self._gangs.get(gang_id)
+        return [m.id for m in gang.members()] if gang else []
+
     @property
     def pending_gangs(self) -> list[str]:
         return list(self._pending_gangs)

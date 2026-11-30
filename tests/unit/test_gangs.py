@@ -105,6 +105,10 @@ def test_member_id_collision_rejected() -> None:
 def test_gang_validation_and_total() -> None:
     with pytest.raises(ValidationError):
         gang(replicas=1)
+    with pytest.raises(ValidationError, match="at least one resource"):
+        Gang.model_validate({"id": "g", "tenant": "t", "replicas": 2, "request": {}})
+    with pytest.raises(ValidationError, match="without requesting GPUs"):
+        gang(gpu=0, request={"cpu_millis": 1}, gpu_model="a100")
     assert gang(replicas=3, gpu=2).total == res(gpu=6)
 
 

@@ -95,6 +95,14 @@ class Gang(BaseModel):
     spread: bool = True
     """Place at most one replica per node (anti-affinity)."""
 
+    @model_validator(mode="after")
+    def _valid_members(self) -> Gang:
+        if self.request == Resources.zero():
+            raise ValueError("gang replicas must request at least one resource")
+        if self.gpu_model is not None and self.request.gpus == 0:
+            raise ValueError("gpu_model requested without requesting GPUs")
+        return self
+
     def members(self) -> list[Workload]:
         return [
             Workload(

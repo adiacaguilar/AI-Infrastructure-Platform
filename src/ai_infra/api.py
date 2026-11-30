@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ai_infra.controller import Controller
 from ai_infra.errors import UnknownWorkloadError
-from ai_infra.model import NAME, Priority, Workload
+from ai_infra.model import NAME, Gang, Priority, Workload
 from ai_infra.resources import Resources
 
 TOKEN_HASH_PATTERN = r"^sha256:[0-9a-f]{64}$"  # noqa: S105 - a format regex, not a credential
@@ -49,6 +49,20 @@ class WorkloadRequest(BaseModel):
     gpu_model: str | None = None
     node_selector: dict[str, str] = Field(default_factory=dict, max_length=32)
     command: tuple[str, ...] = Field(default=(), max_length=256)
+
+
+class GangRequest(BaseModel):
+    """Body of POST /v1/gangs. As for workloads, there is no ``tenant`` field."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(pattern=NAME)
+    replicas: int = Field(ge=2, le=256)
+    request: Resources
+    priority: Priority = Priority.NORMAL
+    gpu_model: str | None = None
+    node_selector: dict[str, str] = Field(default_factory=dict, max_length=32)
+    spread: bool = True
 
 
 def create_app(controller: Controller, config: ApiConfig) -> FastAPI:
@@ -94,6 +108,21 @@ def create_app(controller: Controller, config: ApiConfig) -> FastAPI:
             raise HTTPException(422, f"invalid workload: {type(exc).__name__}") from exc
         placement = controller.submit(workload)
         return placement.model_dump(mode="json")
+
+    @app.post("/v1/gangs", status_code=201)
+    def submit_gang(body: GangRequest, tenant: str = tenant_dep) -> dict[str, Any]:
+        try:
+            gang = Gang(tenant=tenant, **body.model_dump())
+        except ValueError as exc:
+            raise HTTPException(422, f"invalid gang: {type(exc).__name__}") from exc
+        return controller.submit_gang(gang).model_dump(mode="json")
+
+    @app.delete("/v1/gangs/{gang_id}", status_code=204)
+    def cancel_gang(gang_id: str, tenant: str = tenant_dep) -> None:
+        owner = controller.scheduler.gang_tenant(gang_id)
+        if owner != tenant:  # same response for "absent" and "someone else's"
+            raise HTTPException(404, "gang not found")
+        controller.cancel_gang(gang_id)
 
     @app.get("/v1/workloads")
     def list_workloads(tenant: str = tenant_dep) -> dict[str, Any]:

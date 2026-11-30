@@ -85,3 +85,23 @@ def test_shutdown_stops_running_workloads() -> None:
         submit(c, ALICE, "job")
         assert executor.status("job").value == "running"
     assert executor.status("job").value == "stopped"
+
+
+def test_gangs_via_api_are_tenant_scoped() -> None:
+    controller = Controller(Scheduler([node("a", gpu=2), node("b", gpu=2)]), DryRunExecutor())
+    cfg = ApiConfig(tenants={"alice": hash_token("tok-alice"), "bob": hash_token("tok-bob")})
+    c = TestClient(create_app(controller, cfg))
+    body = {"id": "train", "replicas": 2, "request": {"gpus": 2}}
+    r = c.post("/v1/gangs", json=body, headers=ALICE)
+    assert r.status_code == 201
+    assert sorted(r.json()["nodes"].values()) == ["a", "b"]
+    spoof = c.post("/v1/gangs", json=body | {"id": "x", "tenant": "alice"}, headers=BOB)
+    bad = c.post("/v1/gangs", json=body | {"id": "y", "replicas": 1}, headers=BOB)
+    empty = c.post("/v1/gangs", json=body | {"id": "z", "request": {}}, headers=BOB)
+    assert empty.status_code == 422  # was a 500 before Gang validated its members
+    others = c.delete("/v1/gangs/train", headers=BOB)
+    missing = c.delete("/v1/gangs/nope", headers=ALICE)
+    own = c.delete("/v1/gangs/train", headers=ALICE)
+    assert (spoof.status_code, bad.status_code) == (422, 422)
+    assert (others.status_code, missing.status_code, own.status_code) == (404, 404, 204)
+    assert controller.scheduler.free("a").gpus == 2
