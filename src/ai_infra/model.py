@@ -74,3 +74,52 @@ class Placement(BaseModel):
     node: str | None = None
     reason: str | None = None
     preempted: tuple[str, ...] = ()
+
+
+class Gang(BaseModel):
+    """N identical replicas that must all be placed together, or not at all.
+
+    Typical for distributed training: a partially placed job holds accelerators while it
+    waits for the rest, which wastes capacity and can deadlock the cluster.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: str = Field(pattern=NAME)
+    tenant: str = Field(pattern=NAME)
+    replicas: int = Field(ge=2, le=256)
+    request: Resources
+    priority: Priority = Priority.NORMAL
+    gpu_model: str | None = None
+    node_selector: dict[str, str] = Field(default_factory=dict)
+    spread: bool = True
+    """Place at most one replica per node (anti-affinity)."""
+
+    def members(self) -> list[Workload]:
+        return [
+            Workload(
+                id=f"{self.id}-{i}",
+                tenant=self.tenant,
+                request=self.request,
+                priority=self.priority,
+                gpu_model=self.gpu_model,
+                node_selector=self.node_selector,
+            )
+            for i in range(self.replicas)
+        ]
+
+    @property
+    def total(self) -> Resources:
+        total = Resources.zero()
+        for _ in range(self.replicas):
+            total += self.request
+        return total
+
+
+class GangPlacement(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    gang_id: str
+    status: PlacementStatus
+    nodes: dict[str, str] = Field(default_factory=dict)  # member id -> node
+    reason: str | None = None

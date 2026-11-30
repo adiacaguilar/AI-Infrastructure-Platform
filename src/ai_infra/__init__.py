@@ -11,7 +11,15 @@ from ai_infra.executors import (
     Executor,
     LocalProcessExecutor,
 )
-from ai_infra.model import Node, Placement, PlacementStatus, Priority, Workload
+from ai_infra.model import (
+    Gang,
+    GangPlacement,
+    Node,
+    Placement,
+    PlacementStatus,
+    Priority,
+    Workload,
+)
 from ai_infra.resources import Resources
 from ai_infra.scheduler import Scheduler
 from ai_infra.spec import ClusterPlan
@@ -30,6 +38,8 @@ __all__ = [
     "ExecState",
     "ExecutionError",
     "Executor",
+    "Gang",
+    "GangPlacement",
     "InfraError",
     "LocalProcessExecutor",
     "Node",
