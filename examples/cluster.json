@@ -1,0 +1,23 @@
+{
+  "nodes": [
+    {"name": "cpu-1", "capacity": {"cpu_millis": 16000, "memory_mib": 65536}},
+    {"name": "cpu-2", "capacity": {"cpu_millis": 16000, "memory_mib": 65536}},
+    {"name": "gpu-a100-1", "capacity": {"cpu_millis": 32000, "memory_mib": 262144, "gpus": 8},
+     "gpu_model": "a100", "labels": {"zone": "a"}},
+    {"name": "gpu-l4-1", "capacity": {"cpu_millis": 16000, "memory_mib": 131072, "gpus": 4},
+     "gpu_model": "l4", "labels": {"zone": "b"}}
+  ],
+  "quotas": {
+    "research": {"cpu_millis": 64000, "memory_mib": 524288, "gpus": 8}
+  },
+  "workloads": [
+    {"id": "train-llm", "tenant": "research", "priority": "high",
+     "request": {"cpu_millis": 24000, "memory_mib": 196608, "gpus": 8}, "gpu_model": "a100"},
+    {"id": "serve-embed", "tenant": "product",
+     "request": {"cpu_millis": 4000, "memory_mib": 16384, "gpus": 1}, "gpu_model": "l4"},
+    {"id": "etl-batch", "tenant": "data", "request": {"cpu_millis": 8000, "memory_mib": 32768}},
+    {"id": "eval-sweep", "tenant": "research",
+     "request": {"cpu_millis": 2000, "memory_mib": 8192, "gpus": 1}},
+    {"id": "too-big", "tenant": "data", "request": {"cpu_millis": 1000, "memory_mib": 1024, "gpus": 16}}
+  ]
+}

@@ -1,0 +1,81 @@
+[project]
+name = "ai-infrastructure-platform"
+version = "0.1.0"
+description = "Resource-aware placement and admission control for AI workloads."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Adiac Aguilar" }]
+requires-python = ">=3.12"
+keywords = ["scheduling", "gpu", "infrastructure", "bin-packing"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Typing :: Typed",
+]
+dependencies = ["pydantic>=2.9,<3"]
+
+[project.urls]
+Repository = "https://github.com/adiacaguilar/AI-Infrastructure-Platform"
+Issues = "https://github.com/adiacaguilar/AI-Infrastructure-Platform/issues"
+
+[project.scripts]
+ai-infra = "ai_infra.cli:main"
+
+[dependency-groups]
+dev = [
+    "mypy>=1.13",
+    "pytest>=8.3",
+    "coverage>=7.10",
+    "pytest-cov>=6.0",
+    "ruff>=0.8",
+]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ai_infra"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "N", "UP", "B", "A", "C4", "SIM", "PTH", "RET",
+    "ARG", "PT", "S", "BLE", "TRY", "RUF", "PL",
+]
+ignore = [
+    "TRY003",   # long messages in exception constructors are fine for domain errors
+    "PLR0913",  # explicit constructor injection is preferred over parameter objects here
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S311", "S603", "PLR2004", "ARG"]
+"examples/**" = ["T201"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+plugins = ["pydantic.mypy"]
+files = ["src", "tests", "examples"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+xfail_strict = true
+
+[tool.coverage.run]
+branch = true
+source = ["ai_infra"]
+patch = ["subprocess"]  # measure the CLI when e2e tests run it as a subprocess
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+fail_under = 90
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "\\.\\.\\."]

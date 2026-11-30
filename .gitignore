@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+build/
+dist/
+
+# Tooling caches
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Local configuration and secrets — never commit
+.env
+.env.*
+!.env.example
+
+# Runtime output
+*.jsonl.tmp
+runs/
+requirements-audit.txt
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
