@@ -56,9 +56,10 @@ def test_tenants_only_see_and_cancel_their_own_work() -> None:
     bob = c.get("/v1/workloads", headers=BOB).json()["workloads"]
     assert sorted((w["id"], w["status"]) for w in bob) == [("b1", "placed"), ("b2", "pending")]
     assert [w["id"] for w in c.get("/v1/workloads", headers=ALICE).json()["workloads"]] == ["a1"]
-    assert c.delete("/v1/workloads/b1", headers=ALICE).status_code == 404
-    assert c.delete("/v1/workloads/ghost", headers=ALICE).status_code == 404
-    assert c.delete("/v1/workloads/a1", headers=ALICE).status_code == 204
+    other_tenants = c.delete("/v1/workloads/b1", headers=ALICE)
+    missing = c.delete("/v1/workloads/ghost", headers=ALICE)
+    own = c.delete("/v1/workloads/a1", headers=ALICE)
+    assert (other_tenants.status_code, missing.status_code, own.status_code) == (404, 404, 204)
     bob = c.get("/v1/workloads", headers=BOB).json()["workloads"]
     assert all(w["status"] == "placed" for w in bob)  # b2 started when a1 freed capacity
 
