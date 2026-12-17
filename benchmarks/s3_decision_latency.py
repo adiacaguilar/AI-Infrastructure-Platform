@@ -18,8 +18,7 @@ import time
 
 from _common import load_nodes, load_pods, write_result
 
-import ai_infra
-from ai_infra import Scheduler
+from ai_infra import Scheduler, __version__
 
 PODS, REPEATS = 2_000, 5
 
@@ -42,7 +41,7 @@ def main() -> int:
         p50s.append(statistics.median(samples))
         p99s.append(statistics.quantiles(samples, n=100)[-1])
     result = {
-        "ai_infra_version": ai_infra.__version__,
+        "ai_infra_version": __version__,
         "nodes": len(nodes),
         "decisions_per_repeat": len(pods),
         "repeats": REPEATS,
