@@ -1,6 +1,6 @@
 [project]
 name = "ai-infrastructure-platform"
-version = "0.3.0"
+version = "0.4.0"
 description = "Resource-aware placement and admission control for AI workloads."
 readme = "README.md"
 license = "Apache-2.0"
@@ -66,7 +66,8 @@ ignore = [
 strict = true
 python_version = "3.12"
 plugins = ["pydantic.mypy"]
-files = ["src", "tests", "examples"]
+files = ["src", "tests", "examples", "benchmarks"]
+mypy_path = "benchmarks"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

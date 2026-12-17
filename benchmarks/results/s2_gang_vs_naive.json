@@ -1,0 +1,70 @@
+{
+  "mixed_replica_sizes": {
+    "gang": {
+      "gpu_hours_held_idle_by_partial_jobs_per_run": 0.0,
+      "gpu_hours_running_per_run": 4394.3,
+      "jobs_completed_pct": 100.0,
+      "max_wait_h": 45.81,
+      "median_wait_h": 0.08,
+      "p95_wait_h": 14.74,
+      "runs": 500,
+      "runs_deadlocked": 0,
+      "runs_deadlocked_pct": 0.0
+    },
+    "gpus_per_replica": [
+      2,
+      4,
+      8
+    ],
+    "naive_per_replica": {
+      "gpu_hours_held_idle_by_partial_jobs_per_run": 724.7,
+      "gpu_hours_running_per_run": 4389.2,
+      "jobs_completed_pct": 99.9,
+      "max_wait_h": 45.96,
+      "median_wait_h": 4.07,
+      "p95_wait_h": 18.54,
+      "runs": 500,
+      "runs_deadlocked": 1,
+      "runs_deadlocked_pct": 0.2
+    }
+  },
+  "setup": {
+    "gpus": 128,
+    "jobs_per_run": 30,
+    "nodes": 16,
+    "replicas_per_job": [
+      2,
+      4,
+      8,
+      12
+    ],
+    "seeds": 500
+  },
+  "whole_node_replicas": {
+    "gang": {
+      "gpu_hours_held_idle_by_partial_jobs_per_run": 0.0,
+      "gpu_hours_running_per_run": 7547.2,
+      "jobs_completed_pct": 100.0,
+      "max_wait_h": 70.76,
+      "median_wait_h": 6.03,
+      "p95_wait_h": 41.74,
+      "runs": 500,
+      "runs_deadlocked": 0,
+      "runs_deadlocked_pct": 0.0
+    },
+    "gpus_per_replica": [
+      8
+    ],
+    "naive_per_replica": {
+      "gpu_hours_held_idle_by_partial_jobs_per_run": 1427.0,
+      "gpu_hours_running_per_run": 7547.2,
+      "jobs_completed_pct": 100.0,
+      "max_wait_h": 71.99,
+      "median_wait_h": 18.38,
+      "p95_wait_h": 44.62,
+      "runs": 500,
+      "runs_deadlocked": 0,
+      "runs_deadlocked_pct": 0.0
+    }
+  }
+}

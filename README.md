@@ -7,9 +7,29 @@
 replicas and evaluation batches competing for CPU, memory and scarce GPUs across a
 heterogeneous cluster.
 
-> **Status: pre-alpha (v0.3.0).** Placement, gang scheduling, priority preemption, an executor interface with a local-process
+> **Status: pre-alpha (v0.4.0).** Placement, gang scheduling, priority preemption, an executor interface with a local-process
 > executor, a controller that keeps scheduling and execution consistent, and an authenticated multi-tenant
 > HTTP control plane are implemented and tested. Container/Kubernetes executors are not. See [Implementation status](#implementation-status).
+
+## Measured results
+
+Full methodology, tables and limitations: **[benchmarks/README.md](benchmarks/README.md)**. S1 and
+S2 are deterministic; CI re-runs them on every pull request and fails if the numbers drift.
+
+- **On a real 1,523-node GPU cluster, spreading strands a third of the GPUs; best-fit doesn't.**
+  Replaying the public Alibaba 2023 trace (6,212 GPUs, 8,152 pods), a Kubernetes-style spread
+  policy leaves 43 of 75 multi-GPU jobs waiting while 2,189 GPUs (35%) sit idle in fragments.
+  ai-infra's best-fit places all 75, with 0 GPUs idle while work waits.
+- **Under overload, ai-infra places 61 of 75 multi-GPU jobs; spread places 22.** Spread wins on
+  raw pod count by filling the cluster with 1-GPU pods. ai-infra is *not* best on raw allocation:
+  first-fit allocates 0.29 points more GPUs (99.45% vs 99.16%).
+- **Gang scheduling removes GPU time wasted on half-placed jobs (19% on top of useful work).** In a 500-run simulation of distributed
+  training on 128 GPUs, placing replicas one by one leaves 1,427 GPU-hours per run held by jobs
+  that can't start yet, and triples the median wait (18.4 h vs 6.0 h). Gangs waste none.
+- **0.38 ms per decision on 1,523 nodes** (p50; was 4.78 ms in v0.3.0), with placements
+  bit-for-bit identical to the previous version.
+
+Terminal demo: `asciinema play demo/demo.cast` (script: [`demo/demo.sh`](demo/demo.sh); real commands, real output).
 
 ## The engineering problem
 
@@ -50,7 +70,10 @@ A placement engine has to:
 | Controller (start / preempt / reconcile / shutdown) | ✅ Implemented, tested |
 | Authenticated multi-tenant HTTP control plane | ✅ Implemented, tested + verified live |
 | Gang scheduling: scheduler, controller, `POST /v1/gangs` | ✅ Implemented, tested |
+| Benchmarks on a public production trace, re-run in CI | ✅ Implemented (S1, S2 drift-checked; S3 machine-dependent) |
 | Container / Kubernetes executors (resource enforcement) | ⏳ Planned |
+| Fractional-GPU (sharing) requests | ⏳ Planned |
+| Backfill / reservations for large gangs | ⏳ Planned |
 
 ## Architecture
 
@@ -159,14 +182,16 @@ assert scheduler.submit(more).status is PlacementStatus.REJECTED  # quota
 uv run pytest --cov
 ```
 
-Tests cover over-commit prevention across 20 mixed submissions, best-fit correctness (including
+Tests cover over-commit prevention across 20 mixed submissions, equivalence of the fast path with
+the documented scoring rule over thousands of random decisions, best-fit correctness (including
 the case where an unrequested dimension would mask the decision), constraint matching, quota
 accounting through release, priority/FIFO drain ordering, input validation, and the CLI.
 
 ## Development
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). CI runs format, lint, strict typing, tests on Python
-3.12/3.13, wheel build + smoke test, pip-audit, dependency review and CodeQL.
+3.12/3.13, wheel build + smoke test, benchmark reproduction (fails on drift), pip-audit,
+dependency review and CodeQL.
 
 ## Roadmap
 
@@ -178,7 +203,8 @@ See [ROADMAP.md](ROADMAP.md).
 - `LocalProcessExecutor` does not enforce resource requests (no cgroups); that's for container executors.
 - Preemption is single-node and immediate (no grace period or eviction budget), and does not consider gangs.
 - Placement is greedy per submission (not globally optimal); see ADR 0001.
-- Resources are CPU, memory and whole GPUs only (no MIG slices, network, or disk).
+- Resources are CPU, memory and whole GPUs only (no MIG slices, network, or disk). In the Alibaba trace 3,078 of 8,152 pods ask for a GPU fraction; ai-infra must round them up.
+- Large gangs can be overtaken by smaller ones (no reservation/backfill); S2 shows this as a long p95 wait.
 
 ## Part of a portfolio
 

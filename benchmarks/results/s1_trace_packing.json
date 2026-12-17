@@ -1,0 +1,157 @@
+{
+  "all_pods": {
+    "fractional_gpu_pods_rounded_up": 3078,
+    "gpu_demand": 7433,
+    "pods": 8152,
+    "policies": {
+      "ai-infra (best-fit + GPU-hoarding penalty)": {
+        "cpu_pods_placed": 1088,
+        "cpu_pods_total": 1088,
+        "first_gpu_pod_to_wait": 6834,
+        "gpu_allocation_pct": 99.16,
+        "gpu_pods_placed": 5833,
+        "gpu_pods_total": 7064,
+        "gpus_allocated": 6160,
+        "idle_gpus_blocked_by_cpu_or_memory": 52,
+        "idle_gpus_while_gpu_work_waits": 52,
+        "multi_gpu_pods_placed": 61,
+        "multi_gpu_pods_total": 75
+      },
+      "best-fit, no penalty (ablation)": {
+        "cpu_pods_placed": 1088,
+        "cpu_pods_total": 1088,
+        "first_gpu_pod_to_wait": 6806,
+        "gpu_allocation_pct": 98.81,
+        "gpu_pods_placed": 5812,
+        "gpu_pods_total": 7064,
+        "gpus_allocated": 6138,
+        "idle_gpus_blocked_by_cpu_or_memory": 74,
+        "idle_gpus_while_gpu_work_waits": 74,
+        "multi_gpu_pods_placed": 60,
+        "multi_gpu_pods_total": 75
+      },
+      "first-fit": {
+        "cpu_pods_placed": 1088,
+        "cpu_pods_total": 1088,
+        "first_gpu_pod_to_wait": 6855,
+        "gpu_allocation_pct": 99.45,
+        "gpu_pods_placed": 5851,
+        "gpu_pods_total": 7064,
+        "gpus_allocated": 6178,
+        "idle_gpus_blocked_by_cpu_or_memory": 34,
+        "idle_gpus_while_gpu_work_waits": 34,
+        "multi_gpu_pods_placed": 61,
+        "multi_gpu_pods_total": 75
+      },
+      "random-fit (mean of 10 seeds)": {
+        "cpu_pods_placed": 1088.0,
+        "cpu_pods_total": 1088.0,
+        "gpu_allocation_pct": 97.2,
+        "gpu_pods_placed": 5784.6,
+        "gpu_pods_total": 7064.0,
+        "gpus_allocated": 6036.8,
+        "gpus_allocated_min_max": [
+          6010,
+          6056
+        ],
+        "idle_gpus_blocked_by_cpu_or_memory": 175.2,
+        "idle_gpus_while_gpu_work_waits": 175.2,
+        "multi_gpu_pods_placed": 48.6,
+        "multi_gpu_pods_total": 75.0
+      },
+      "worst-fit / spread": {
+        "cpu_pods_placed": 1088,
+        "cpu_pods_total": 1088,
+        "first_gpu_pod_to_wait": 1639,
+        "gpu_allocation_pct": 99.55,
+        "gpu_pods_placed": 6126,
+        "gpu_pods_total": 7064,
+        "gpus_allocated": 6184,
+        "idle_gpus_blocked_by_cpu_or_memory": 28,
+        "idle_gpus_while_gpu_work_waits": 28,
+        "multi_gpu_pods_placed": 22,
+        "multi_gpu_pods_total": 75
+      }
+    }
+  },
+  "cluster": {
+    "gpu_nodes": 1213,
+    "gpus": 6212,
+    "nodes": 1523
+  },
+  "trace": "alibaba/clusterdata cluster-trace-gpu-v2023 (openb), pinned commit",
+  "whole_gpu_pods_only": {
+    "gpu_demand": 4355,
+    "pods": 5074,
+    "policies": {
+      "ai-infra (best-fit + GPU-hoarding penalty)": {
+        "cpu_pods_placed": 1088,
+        "cpu_pods_total": 1088,
+        "first_gpu_pod_to_wait": null,
+        "gpu_allocation_pct": 70.11,
+        "gpu_pods_placed": 3986,
+        "gpu_pods_total": 3986,
+        "gpus_allocated": 4355,
+        "idle_gpus_blocked_by_cpu_or_memory": 0,
+        "idle_gpus_while_gpu_work_waits": 0,
+        "multi_gpu_pods_placed": 75,
+        "multi_gpu_pods_total": 75
+      },
+      "best-fit, no penalty (ablation)": {
+        "cpu_pods_placed": 1088,
+        "cpu_pods_total": 1088,
+        "first_gpu_pod_to_wait": null,
+        "gpu_allocation_pct": 70.11,
+        "gpu_pods_placed": 3986,
+        "gpu_pods_total": 3986,
+        "gpus_allocated": 4355,
+        "idle_gpus_blocked_by_cpu_or_memory": 0,
+        "idle_gpus_while_gpu_work_waits": 0,
+        "multi_gpu_pods_placed": 75,
+        "multi_gpu_pods_total": 75
+      },
+      "first-fit": {
+        "cpu_pods_placed": 1088,
+        "cpu_pods_total": 1088,
+        "first_gpu_pod_to_wait": null,
+        "gpu_allocation_pct": 70.11,
+        "gpu_pods_placed": 3986,
+        "gpu_pods_total": 3986,
+        "gpus_allocated": 4355,
+        "idle_gpus_blocked_by_cpu_or_memory": 0,
+        "idle_gpus_while_gpu_work_waits": 0,
+        "multi_gpu_pods_placed": 75,
+        "multi_gpu_pods_total": 75
+      },
+      "random-fit (mean of 10 seeds)": {
+        "cpu_pods_placed": 1088.0,
+        "cpu_pods_total": 1088.0,
+        "gpu_allocation_pct": 69.6,
+        "gpu_pods_placed": 3982.0,
+        "gpu_pods_total": 3986.0,
+        "gpus_allocated": 4323.0,
+        "gpus_allocated_min_max": [
+          4307,
+          4347
+        ],
+        "idle_gpus_blocked_by_cpu_or_memory": 9.6,
+        "idle_gpus_while_gpu_work_waits": 1889.0,
+        "multi_gpu_pods_placed": 71.0,
+        "multi_gpu_pods_total": 75.0
+      },
+      "worst-fit / spread": {
+        "cpu_pods_placed": 1088,
+        "cpu_pods_total": 1088,
+        "first_gpu_pod_to_wait": 1106,
+        "gpu_allocation_pct": 64.76,
+        "gpu_pods_placed": 3943,
+        "gpu_pods_total": 3986,
+        "gpus_allocated": 4023,
+        "idle_gpus_blocked_by_cpu_or_memory": 308,
+        "idle_gpus_while_gpu_work_waits": 2189,
+        "multi_gpu_pods_placed": 32,
+        "multi_gpu_pods_total": 75
+      }
+    }
+  }
+}
