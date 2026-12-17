@@ -36,15 +36,50 @@ GPU_HOARDING_PENALTY = 1.0
 class _NodeState:
     node: Node
     allocated: Resources = field(default_factory=Resources.zero)
+    free: Resources = field(init=False)
+    """Cached ``capacity - allocated``; updated on every place/release."""
 
-    @property
-    def free(self) -> Resources:
-        return self.node.capacity - self.allocated
+    def __post_init__(self) -> None:
+        self.free = self.node.capacity
+
+    def add(self, r: Resources) -> None:
+        self.allocated = self.allocated + r
+        self.free = self.free - r
+
+    def remove(self, r: Resources) -> None:
+        self.allocated = self.allocated - r
+        self.free = self.free + r
+
+
+def _fits(r: Resources, free: Resources) -> bool:
+    return (
+        r.cpu_millis <= free.cpu_millis and r.memory_mib <= free.memory_mib and r.gpus <= free.gpus
+    )
+
+
+def _leftover_share(free: Resources, r: Resources, cap: Resources) -> float:
+    """``(free - r).total_share(cap)`` without allocating an intermediate model.
+
+    The hot loop of every decision evaluates this once per node; building a validated
+    Resources per node made a decision cost ~5 ms on a 1,500-node cluster. The arithmetic
+    and summation order match :meth:`Resources.total_share` exactly, so placements are
+    bit-for-bit identical.
+    """
+    total = 0.0
+    if cap.cpu_millis:
+        total += (free.cpu_millis - r.cpu_millis) / cap.cpu_millis
+    if cap.memory_mib:
+        total += (free.memory_mib - r.memory_mib) / cap.memory_mib
+    if cap.gpus:
+        total += (free.gpus - r.gpus) / cap.gpus
+    return total
 
 
 def _matches(node: Node, w: Workload) -> bool:
     if w.gpu_model is not None and node.gpu_model != w.gpu_model:
         return False
+    if not w.node_selector:
+        return True
     return all(node.labels.get(k) == v for k, v in w.node_selector.items())
 
 
@@ -65,6 +100,7 @@ class Scheduler:
         self._pending_gangs: dict[str, Gang] = {}
         self._seq: dict[str, int] = {}  # submission order for FIFO across singles and gangs
         self._counter = 0
+        self._usage: dict[str, Resources] = {}  # tenant -> sum of placed requests
         for n in nodes:
             self.add_node(n)
 
@@ -79,11 +115,7 @@ class Scheduler:
         return self._nodes[node_name].free
 
     def tenant_usage(self, tenant: str) -> Resources:
-        total = Resources.zero()
-        for w, _ in self._placed.values():
-            if w.tenant == tenant:
-                total += w.request
-        return total
+        return self._usage.get(tenant, Resources.zero())
 
     @property
     def pending(self) -> list[str]:
@@ -205,9 +237,9 @@ class Scheduler:
                     continue
                 if not (s.node.schedulable and _matches(s.node, m)):
                     continue
-                if not m.request.fits_within(scratch[name]):
+                if not _fits(m.request, scratch[name]):
                     continue
-                score = (scratch[name] - m.request).total_share(s.node.capacity)
+                score = _leftover_share(scratch[name], m.request, s.node.capacity)
                 if best is None or (score, name) < best:
                     best = (score, name)
             if best is None:
@@ -240,8 +272,8 @@ class Scheduler:
             w, node_name = self._placed.pop(workload_id)
         except KeyError:
             raise UnknownWorkloadError(workload_id) from None
-        state = self._nodes[node_name]
-        state.allocated = state.allocated - w.request
+        self._nodes[node_name].remove(w.request)
+        self._usage[w.tenant] = self._usage[w.tenant] - w.request
 
     def drain_pending(self) -> list[Placement]:
         """Retry pending work (singles and gangs), highest priority first, then FIFO.
@@ -279,7 +311,7 @@ class Scheduler:
         if quota is not None and not (self.tenant_usage(w.tenant) + w.request).fits_within(quota):
             return f"tenant {w.tenant!r} quota exceeded"
         could_ever_fit = any(
-            s.node.schedulable and _matches(s.node, w) and w.request.fits_within(s.node.capacity)
+            s.node.schedulable and _fits(w.request, s.node.capacity) and _matches(s.node, w)
             for s in self._nodes.values()
         )
         if not could_ever_fit:
@@ -287,25 +319,27 @@ class Scheduler:
         return None
 
     def _try_place(self, w: Workload) -> Placement:
-        candidates: list[tuple[float, str]] = []
+        r = w.request
+        best: tuple[float, str] | None = None
         for name, s in self._nodes.items():
-            if not (s.node.schedulable and _matches(s.node, w) and w.request.fits_within(s.free)):
+            if not (s.node.schedulable and _fits(r, s.free) and _matches(s.node, w)):
                 continue
-            remaining = (s.free - w.request).total_share(s.node.capacity)
-            penalty = GPU_HOARDING_PENALTY if (w.request.gpus == 0 and s.node.capacity.gpus) else 0
-            candidates.append((remaining + penalty, name))
-        if not candidates:
+            score = _leftover_share(s.free, r, s.node.capacity)
+            if r.gpus == 0 and s.node.capacity.gpus:
+                score += GPU_HOARDING_PENALTY
+            if best is None or (score, name) < best:
+                best = (score, name)
+        if best is None:
             return Placement(
                 workload_id=w.id,
                 status=PlacementStatus.PENDING,
                 reason="insufficient free capacity",
             )
-        _, best = min(candidates)
-        return self._place_on(w, best)
+        return self._place_on(w, best[1])
 
     def _place_on(self, w: Workload, node_name: str, preempted: tuple[str, ...] = ()) -> Placement:
-        state = self._nodes[node_name]
-        state.allocated = state.allocated + w.request
+        self._nodes[node_name].add(w.request)
+        self._usage[w.tenant] = self.tenant_usage(w.tenant) + w.request
         self._placed[w.id] = (w, node_name)
         logger.info("placed", extra={"workload": w.id, "node": node_name})
         return Placement(

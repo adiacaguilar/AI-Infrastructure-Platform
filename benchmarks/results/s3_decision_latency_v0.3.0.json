@@ -1,0 +1,10 @@
+{
+  "ai_infra_version": "0.3.0",
+  "decisions_per_repeat": 2000,
+  "machine": "Linux x86_64",
+  "nodes": 1523,
+  "p50_ms": 4.777,
+  "p99_ms": 6.474,
+  "python": "3.12.3",
+  "repeats": 5
+}

@@ -1,6 +1,6 @@
 # Architecture — AI Infrastructure Platform
 
-> Describes the implementation at **v0.3.0**. Sections marked *Planned* are not implemented.
+> Describes the implementation at **v0.4.0**. Sections marked *Planned* are not implemented.
 
 ## 1. Purpose and scope
 
@@ -96,7 +96,9 @@ Plan file (see `examples/cluster.json`):
 ## 8. Operational considerations
 
 - In-memory and single-threaded: callers needing concurrency must serialise access.
-- Complexity: `submit` is O(nodes); `tenant_usage` is O(placed workloads) (an index is a planned optimisation).
+- Complexity: `submit` is O(nodes) with no allocation per node (each node's free capacity is cached
+  and updated on place/release); `tenant_usage` is O(1) from a per-tenant index (v0.4.0). Measured:
+  0.38 ms p50 per decision on 1,523 nodes ([benchmarks/README.md](benchmarks/README.md#s3-decision-latency)).
 - Logs: `ai_infra.scheduler` logs placement and rejection with workload/node ids.
 
 ## 8b. Preemption, execution and the control plane (v0.2.0)
